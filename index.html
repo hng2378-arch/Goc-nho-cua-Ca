@@ -111,7 +111,7 @@ footer{text-align:center;padding:28px 10px 40px;color:var(--muted);font:12px "EB
 [data-reply-form] textarea{width:100%}
 
 .visitor-counter .visitor-counter strong{color:var(--accent);font-size:16px;font-weight:600}
-</style>
+\n.favorite-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:62px;border:1px solid var(--line);border-radius:999px;padding:8px 12px;background:var(--paper2);color:var(--accent);font:15px "EB Garamond",Georgia,serif}.favorite-btn.is-liked{background:#f3d9d5;border-color:#d9aaa2;color:#b74758}.favorite-btn:disabled{opacity:.65;cursor:wait}\n:root[data-theme="dark"] .favorite-btn{background:#302a25;color:#e2b7a6}:root[data-theme="dark"] .favorite-btn.is-liked{background:#563338;color:#ffc2c6}\n</style>
 </head>
 <body>
 <div class="visitor-note">KHÔNG CẦN ĐĂNG NHẬP NẾU KHÔNG PHẢI ADMIN<br>VUI LÒNG KHÔNG REUP Ở BẤT KÌ NỀN TẢNG NÀO KHÁC</div>
@@ -229,6 +229,11 @@ const $ = (id) => document.getElementById(id);
 const esc = (s="") => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const safeLink = (s) => { try { const u = new URL(s); return ["https:","http:"].includes(u.protocol) ? esc(u.href) : "#"; } catch { return "#"; } };
 let user = null, role = "viewer", dramas = [], videos = [], novels = [], activeGenre = "Tất cả", currentDrama = null;
+let dramaLikes = [], likedDramaIds = new Set();
+function getVisitorId(){let id=localStorage.getItem("gocnho-visitor-id");if(!id){id=crypto.randomUUID();localStorage.setItem("gocnho-visitor-id",id);}return id;}
+async function loadDramaLikes(){const {data,error}=await db.from("drama_likes").select("drama_id,visitor_id");if(error){console.warn("Chưa tải được lượt yêu thích:",error.message);dramaLikes=[];likedDramaIds=new Set();return;}dramaLikes=data||[];const visitor=getVisitorId();likedDramaIds=new Set(dramaLikes.filter(x=>x.visitor_id===visitor).map(x=>x.drama_id));}
+function likeControl(id){const count=dramaLikes.filter(x=>x.drama_id===id).length,liked=likedDramaIds.has(id);return '<button class="btn favorite-btn '+(liked?'is-liked':'')+'" type="button" data-like-drama="'+esc(id)+'" aria-pressed="'+liked+'" title="Yêu thích tác phẩm">'+(liked?'♥':'♡')+' <span>'+count+'</span></button>';}
+async function toggleDramaLike(id,button){if(likedDramaIds.has(id)){notice("Bà đã yêu thích tác phẩm này rồi nha ♡");return;}button.disabled=true;const {error}=await db.from("drama_likes").insert({drama_id:id,visitor_id:getVisitorId()});if(error){if(error.code==="23505")notice("Bà đã yêu thích tác phẩm này rồi nha ♡");else notice("Chưa lưu được lượt yêu thích: "+error.message);button.disabled=false;return;}await loadDramaLikes();render();renderManage();if(currentDrama)showDetail(currentDrama);}
 
 function addAuthUI() {
   const actions = document.querySelector(".nav-actions");
@@ -286,7 +291,7 @@ function genres() {
 function render() {
   genres(); const q = $("search").value.toLocaleLowerCase("vi");
   const rows = dramas.filter(d => (activeGenre==="Tất cả" || d.genre===activeGenre) && [d.title,d.author,d.genre].join(" ").toLocaleLowerCase("vi").includes(q));
-  $("list").innerHTML = rows.map(d => '<article class="card">'+cover(d)+'<div class="cardbody"><div class="genre">'+esc(d.genre||"Kịch truyền thanh")+'</div><h3>'+esc(d.title)+'</h3><div class="byline">Tác giả: '+esc(d.author||"Đang cập nhật")+'</div>'+(d.translator?'<div class="byline">Người dịch: '+esc(d.translator)+'</div>':"")+'<div class="cardfoot"><span class="tiny">'+esc(d.episodes||"Chưa cập nhật")+' · '+esc(d.year||"")+'</span><button class="open" data-open="'+esc(d.id)+'">Khám phá →</button></div></div></article>').join("");
+  $("list").innerHTML = rows.map(d => '<article class="card">'+cover(d)+'<div class="cardbody"><div class="genre">'+esc(d.genre||"Kịch truyền thanh")+'</div><h3>'+esc(d.title)+'</h3><div class="byline">Tác giả: '+esc(d.author||"Đang cập nhật")+'</div>'+(d.translator?'<div class="byline">Người dịch: '+esc(d.translator)+'</div>':"")+'<div class="cardfoot"><span class="tiny">'+esc(d.episodes||"Chưa cập nhật")+' · '+esc(d.year||"")+'</span><div style="display:flex;align-items:center;gap:8px">'+likeControl(d.id)+'<button class="open" data-open="'+esc(d.id)+'">Khám phá →</button></div></div></div></article>').join("");
   $("empty").style.display = rows.length ? "none" : "block"; $("total").textContent = dramas.length+" bộ kịch";
 }
 function showDetail(id) {
@@ -301,7 +306,7 @@ function showDetail(id) {
     const url = db.storage.from("goc-nho-videos").getPublicUrl(v.storage_path).data.publicUrl;
     return '<details class="episode" style="display:block"><summary style="cursor:pointer;font-weight:600">'+esc(v.title)+' <span class="tiny">· Bấm để xem tập</span></summary><video controls preload="metadata" playsinline style="width:100%;max-height:420px;background:#211a16;border-radius:12px;margin-top:12px" src="'+esc(url)+'"></video>'+(v.description?'<p class="byline">'+esc(v.description)+'</p>':"")+'</details>';
   }).join("");
-  $("detailContent").innerHTML = '<div class="detailhead">'+cover(d,"detailcover")+'<div class="detailcopy"><div class="genre">'+esc(d.genre||"Kịch truyền thanh")+'</div><h2>'+esc(d.title)+'</h2><div class="byline">Tác giả: '+esc(d.author||"Đang cập nhật")+'</div>'+(d.translator?'<div class="byline">Người dịch: '+esc(d.translator)+'</div>':"")+'<div class="meta"><span>🎧 '+esc(d.episodes||"Chưa cập nhật")+'</span><span>✧ '+esc(d.year||"")+'</span></div><p style="white-space:pre-line">'+esc(d.description||"Chưa có phần giới thiệu.")+'</p></div></div><div class="episodes"><h3>Danh sách tập & link nghe</h3>'+(videoEpisodes || "")+(links.length?links.map(l=>'<div class="episode"><span>'+esc(l.label)+'</span><a href="'+safeLink(l.url)+'" target="_blank" rel="noopener noreferrer">Mở link ↗</a></div>').join(""):"")+(videoEpisodes || links.length ? "" : '<p class="byline">Bộ kịch chưa có tập video hoặc link nghe.</p>')+(captionfyLinks.length?'<h3 style="margin-top:28px">Link Captionfy · Gameshow</h3>'+captionfyLinks.map(l=>'<div class="episode"><span>'+esc(l.label)+'</span><a href="'+safeLink(l.url)+'" target="_blank" rel="noopener noreferrer">Mở Captionfy ↗</a></div>').join(""):"")+(driveLinks.length?'<h3 style="margin-top:28px">Gameshow · Google Drive</h3>'+driveLinks.map(l=>'<div class="episode"><span>'+esc(l.label)+'</span><a href="'+safeLink(l.url)+'" target="_blank" rel="noopener noreferrer">Mở Google Drive ↗</a></div>').join(""):"")+'</div>';
+  $("detailContent").innerHTML = '<div style="display:flex;justify-content:flex-end;padding:14px 24px 0">'+likeControl(d.id)+'</div><div class="detailhead">'+cover(d,"detailcover")+'<div class="detailcopy"><div class="genre">'+esc(d.genre||"Kịch truyền thanh")+'</div><h2>'+esc(d.title)+'</h2><div class="byline">Tác giả: '+esc(d.author||"Đang cập nhật")+'</div>'+(d.translator?'<div class="byline">Người dịch: '+esc(d.translator)+'</div>':"")+'<div class="meta"><span>🎧 '+esc(d.episodes||"Chưa cập nhật")+'</span><span>✧ '+esc(d.year||"")+'</span></div><p style="white-space:pre-line">'+esc(d.description||"Chưa có phần giới thiệu.")+'</p></div></div><div class="episodes"><h3>Danh sách tập & link nghe</h3>'+(videoEpisodes || "")+(links.length?links.map(l=>'<div class="episode"><span>'+esc(l.label)+'</span><a href="'+safeLink(l.url)+'" target="_blank" rel="noopener noreferrer">Mở link ↗</a></div>').join(""):"")+(videoEpisodes || links.length ? "" : '<p class="byline">Bộ kịch chưa có tập video hoặc link nghe.</p>')+(captionfyLinks.length?'<h3 style="margin-top:28px">Link Captionfy · Gameshow</h3>'+captionfyLinks.map(l=>'<div class="episode"><span>'+esc(l.label)+'</span><a href="'+safeLink(l.url)+'" target="_blank" rel="noopener noreferrer">Mở Captionfy ↗</a></div>').join(""):"")+(driveLinks.length?'<h3 style="margin-top:28px">Gameshow · Google Drive</h3>'+driveLinks.map(l=>'<div class="episode"><span>'+esc(l.label)+'</span><a href="'+safeLink(l.url)+'" target="_blank" rel="noopener noreferrer">Mở Google Drive ↗</a></div>').join(""):"")+'</div>';
   window.scrollTo({top:0,behavior:"smooth"});
 }
 function home() { $("detail").style.display="none"; $("adminPanel").style.display="none"; $("catalog").style.display="block"; window.scrollTo({top:0,behavior:"smooth"}); }
@@ -319,9 +324,10 @@ function renderManage() {
     dramaSelect.innerHTML = '<option value="">— Chọn bộ kịch —</option>' + dramas.map(d => '<option value="'+esc(d.title)+'">'+esc(d.title)+'</option>').join("");
     if (selected && dramas.some(d => d.title === selected)) dramaSelect.value = selected;
   }
-  $("manageList").innerHTML = dramas.map(d => '<div class="episode"><span><b>'+esc(d.title)+'</b> <span class="tiny">— '+esc(d.author||"")+'</span></span><span><button class="btn" data-edit="'+esc(d.id)+'">Sửa</button> <button class="btn" data-delete="'+esc(d.id)+'">Xóa</button></span></div>').join("") || '<p class="tiny">Chưa có bộ kịch.</p>';
+  $("manageList").innerHTML = dramas.map(d => '<div class="episode"><span><b>'+esc(d.title)+'</b> <span class="tiny">— '+esc(d.author||"")+'</span><br><span class="tiny">♥ '+dramaLikes.filter(x=>x.drama_id===d.id).length+' lượt yêu thích</span></span><span><button class="btn" data-edit="'+esc(d.id)+'">Sửa</button> <button class="btn" data-delete="'+esc(d.id)+'">Xóa</button></span></div>').join("") || '<p class="tiny">Chưa có bộ kịch.</p>';
 }
 async function loadContent() {
+  await loadDramaLikes();
   const [dr, vi, no] = await Promise.all([
     db.from("dramas").select("*").order("created_at",{ascending:false}),
     db.from("videos").select("*").order("created_at",{ascending:false}),
@@ -583,6 +589,7 @@ function setupComments(){
  });
 }
 function setupNavigation(){
+  ["list","detailContent"].forEach(id=>$(id).addEventListener("click",e=>{const b=e.target.closest("[data-like-drama]");if(b)toggleDramaLike(b.dataset.likeDrama,b);}));
   $("list").addEventListener("click",e=>{const b=e.target.closest("[data-open]");if(b)showDetail(b.dataset.open);});
   $("filters").addEventListener("click",e=>{const b=e.target.closest("[data-genre]");if(b){activeGenre=b.dataset.genre;render();}});
   $("search").addEventListener("input",render);$("backBtn").onclick=home;$("homeBtn").onclick=home;$("adminBtn").onclick=manage;
