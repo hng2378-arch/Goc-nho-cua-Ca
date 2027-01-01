@@ -472,7 +472,9 @@ function splitGuestbookSticker(raw=""){
  return {text:hasSticker?withoutImage.slice(0,-GUESTBOOK_STICKER_TOKEN.length):withoutImage,image,sticker:hasSticker};
 }
 function saveGuestbookSticker(message,imageUrl){return message+(imageUrl?"\\n[[image:"+imageUrl+"]]":"");}
-function guestbookMessageHtml(raw){
+function authorLikeBadge(row){return row.author_liked?'<div style="margin:8px 0 0;color:#d9aa83;font-size:14px">♥ Được thích bởi tác giả</div>':"";}
+ async function toggleAuthorLike(table,id,current){if(role!=="admin"||!user){notice("Chỉ Admin mới có thể thích lời nhắn nha.");return;}const {error}=await db.from(table).update({author_liked:!current}).eq("id",id);if(error){notice("Chưa cập nhật được lượt thích: "+error.message);return;}await renderComments();}
+ function guestbookMessageHtml(raw){
  const p=splitGuestbookSticker(raw);
  return (p.text?'<p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0 0;line-height:1.65">'+esc(p.text)+'</p>':"")+(p.image?'<img class="comment-sticker" src="'+esc(p.image)+'" alt="Ảnh nhãn dán" loading="lazy">':"")+(p.sticker?'<img class="comment-sticker" src="assets/sticker-cun-xanh.svg" alt="Nhãn dán cũ">':"");
 }
@@ -497,10 +499,10 @@ function setupGuestbookStickerEvents(root){
 async function renderComments(){
  const host=$("commentList");if(!host)return;
  host.innerHTML='<p class="tiny">Đang tải lời nhắn...</p>';
- const {data,error}=await db.from("guestbook_comments").select("id,name,message,created_at,user_id").order("created_at",{ascending:false}).limit(100);
+ const {data,error}=await db.from("guestbook_comments").select("id,name,message,created_at,user_id,author_liked").order("created_at",{ascending:false}).limit(100);
  if(error){host.innerHTML='<p class="tiny">Chưa tải được lời nhắn. Vui lòng thử tải lại trang.</p>';console.error("Tải lời nhắn:",error.message);return;}
  if(!data?.length){host.innerHTML='<p class="tiny">Chưa có lời nhắn nào. Hãy là người đầu tiên nhé!</p>';return;}
- const {data:replies,error:replyError}=await db.from("guestbook_replies").select("id,comment_id,user_id,name,message,created_at").order("created_at",{ascending:true});
+ const {data:replies,error:replyError}=await db.from("guestbook_replies").select("id,comment_id,user_id,name,message,created_at,author_liked").order("created_at",{ascending:true});
  if(replyError)console.warn("Tải trả lời:",replyError.message);
  const replyRows=replies||[];
  host.innerHTML=data.map(c=>{
@@ -510,10 +512,10 @@ async function renderComments(){
   const replyHtml=child.map(r=>{
    const canDeleteReply=role==="admin"||(!!user&&r.user_id===user.id);
    const canEditReply=!!user&&r.user_id===user.id;
-   return '<div style="margin:12px 0 0 16px;padding:12px;border-left:2px solid var(--accent,#b98b68)"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>'+esc(user&&r.user_id===user.id?"Cá nè":(r.name==="hng2378"?"Cá nè":r.name))+'</b><span class="tiny">'+esc(new Date(r.created_at).toLocaleString("vi-VN",{dateStyle:"medium",timeStyle:"short"}))+'</span></div>'+guestbookMessageHtml(r.message)+'<div class="sticker-tools" style="justify-content:flex-end"><button class="btn" type="button" data-open-reply="'+esc(c.id)+'">Trả lời</button><button class="btn" type="button" data-open-sticker="'+esc(c.id)+'">Nhãn dán</button>'+(canEditReply?'<button class="btn" type="button" data-edit-reply="'+esc(r.id)+'">Chỉnh sửa</button>':"")+(canDeleteReply?'<button class="btn" type="button" data-delete-reply="'+esc(r.id)+'">Xóa câu rep</button>':"")+'</div></div>';
+   return '<div style="margin:12px 0 0 16px;padding:12px;border-left:2px solid var(--accent,#b98b68)"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>'+esc(user&&r.user_id===user.id?"Cá nè":(r.name==="hng2378"?"Cá nè":r.name))+'</b><span class="tiny">'+esc(new Date(r.created_at).toLocaleString("vi-VN",{dateStyle:"medium",timeStyle:"short"}))+'</span></div>'+guestbookMessageHtml(r.message)+authorLikeBadge(r)+'<div class="sticker-tools" style="justify-content:flex-end"><button class="btn" type="button" data-open-reply="'+esc(c.id)+'">Trả lời</button><button class="btn" type="button" data-open-sticker="'+esc(c.id)+'">Nhãn dán</button>'+(role==="admin"?'<button class="btn" type="button" data-author-like-reply="'+esc(r.id)+'" data-liked="'+(r.author_liked?"1":"0")+'">♥ Thích</button>':"")+(canEditReply?'<button class="btn" type="button" data-edit-reply="'+esc(r.id)+'">Chỉnh sửa</button>':"")+(canDeleteReply?'<button class="btn" type="button" data-delete-reply="'+esc(r.id)+'">Xóa câu rep</button>':"")+'</div></div>';
   }).join("");
   const replyForm=user?'<form data-reply-form="'+esc(c.id)+'" hidden><textarea name="reply" rows="2" placeholder="Viết câu trả lời..." style="width:100%"></textarea>'+guestbookStickerControls()+'<div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="btn" type="submit">Trả lời</button></div><span class="tiny" data-reply-status="'+esc(c.id)+'"></span></form>':'<p class="tiny" style="margin:12px 0 0 16px">Đăng nhập để trả lời lời nhắn.</p>';
-  return '<article class="episode" style="display:block;margin-top:10px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>'+esc(user&&c.user_id===user.id?"Cá nè":(c.name==="hng2378"?"Cá nè":c.name))+'</b><span class="tiny">'+esc(new Date(c.created_at).toLocaleString("vi-VN",{dateStyle:"medium",timeStyle:"short"}))+'</span></div>'+guestbookMessageHtml(c.message)+'<div class="sticker-tools" style="justify-content:flex-end"><button class="btn" type="button" data-open-reply="'+esc(c.id)+'">Trả lời</button>'+(canEdit?'<button class="btn" type="button" data-edit-comment="'+esc(c.id)+'">Chỉnh sửa</button>':"")+(canDelete?'<button class="btn" type="button" data-delete-comment="'+esc(c.id)+'">Xóa</button>':"")+'<button class="btn" type="button" data-open-sticker="'+esc(c.id)+'">Nhãn dán</button></div>'+replyHtml+replyForm+'</article>';
+  return '<article class="episode" style="display:block;margin-top:10px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>'+esc(user&&c.user_id===user.id?"Cá nè":(c.name==="hng2378"?"Cá nè":c.name))+'</b><span class="tiny">'+esc(new Date(c.created_at).toLocaleString("vi-VN",{dateStyle:"medium",timeStyle:"short"}))+'</span></div>'+guestbookMessageHtml(c.message)+authorLikeBadge(c)+'<div class="sticker-tools" style="justify-content:flex-end"><button class="btn" type="button" data-open-reply="'+esc(c.id)+'">Trả lời</button>'+(role==="admin"?'<button class="btn" type="button" data-author-like-comment="'+esc(c.id)+'" data-liked="'+(c.author_liked?"1":"0")+'">♥ Thích</button>':"")+(canEdit?'<button class="btn" type="button" data-edit-comment="'+esc(c.id)+'">Chỉnh sửa</button>':"")+(canDelete?'<button class="btn" type="button" data-delete-comment="'+esc(c.id)+'">Xóa</button>':"")+'<button class="btn" type="button" data-open-sticker="'+esc(c.id)+'">Nhãn dán</button></div>'+replyHtml+replyForm+'</article>';
  }).join("");
  setupGuestbookStickerEvents(host);
 }
@@ -528,6 +530,8 @@ function setupComments(){
    else if(!user)notice("Đăng nhập để trả lời hoặc gửi nhãn dán nha.");
    return;
   }
+  const authorLikeBtn=e.target.closest("[data-author-like-comment],[data-author-like-reply]");
+  if(authorLikeBtn){const isReply=authorLikeBtn.hasAttribute("data-author-like-reply");await toggleAuthorLike(isReply?"guestbook_replies":"guestbook_comments",isReply?authorLikeBtn.dataset.authorLikeReply:authorLikeBtn.dataset.authorLikeComment,authorLikeBtn.dataset.liked==="1");return;}
   const editBtn=e.target.closest("[data-edit-comment],[data-edit-reply]");
   if(editBtn){
    const isReply=editBtn.hasAttribute("data-edit-reply");
